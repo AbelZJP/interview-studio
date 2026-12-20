@@ -1303,7 +1303,8 @@ h2 > svg:not(.radar) {
   color: #3055cb;
 }
 .analysis-bar small,
-.answer-review small {
+.answer-review small,
+.reference small {
   color: #586e99;
   overflow-wrap: anywhere;
 }
@@ -1346,7 +1347,8 @@ h2 > svg:not(.radar) {
   gap: 16px;
   min-width: 0;
 }
-.answer-review small {
+.answer-review small,
+.reference small {
   margin-left: auto;
   font-size: 12px;
   font-weight: 400;
@@ -1388,7 +1390,8 @@ h2 > svg:not(.radar) {
   .report .actions {
     flex-wrap: wrap;
   }
-  .answer-review small {
+  .answer-review small,
+  .reference small {
     max-width: 55%;
   }
 }
@@ -1410,6 +1413,7 @@ h2 > svg:not(.radar) {
   }
   .answer-review > div,
   .original,
+  .reference,
   .feedback-pair > div {
     margin-block: 9px;
     break-inside: avoid;

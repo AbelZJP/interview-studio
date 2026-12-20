@@ -23,6 +23,7 @@ export const initial: Setup = {
 export const tr = (en: boolean) => (cn: string, us: string) => (en ? us : cn)
 export const rounds = (en: boolean) =>
   en ? ['First', 'Second', 'Final', 'HR'] : ['一面', '二面', '三面', 'HR 面']
+export const randomQuestionCount = (random = Math.random) => 6 + Math.floor(random() * 5)
 export function sample(en: boolean): Setup {
   const t = tr(en)
   return {
@@ -55,12 +56,16 @@ export interface AnswerReview {
   summary: string
   strengths: string
   improvements: string
-  reference: string
+  model: string
+}
+export interface ReferenceAnswer {
+  text: string
   model: string
 }
 export interface Evaluation {
-  // 逐题结果和原始问答使用同一下标，跳过或尚未分析的题目保留空位。
+  // 与题目下标对应。跳过的题可以有参考答案，没有回答点评。
   reviews?: (AnswerReview | null)[]
+  references?: (ReferenceAnswer | null)[]
   modelName?: string
   scores: number[]
   summary: string
@@ -82,135 +87,6 @@ export interface Session {
   report?: Evaluation
   pending?: boolean
 }
-const terms =
-  '服务 订单 缓存 高并发 接口 性能 优化 用户 产品 数据 设计 增长 需求 运营 分析 机器学习 深度学习 向量 检索 测试 营销 市场 销售 客户 预算 管理 转化 电商 项目管理 协作 推荐 系统 工程 架构 交互 监控 项目落地 招聘 财务 成本 供应链 教育 内容 运维 前端 后端 全栈 安全 语言模型 自动化'.split(
-    ' ',
-  )
-function extract(s: string) {
-  const english = s.match(/[a-zA-Z][\w+#.-]*/g)?.map((w) => w.replace(/[.-]+$/, '')) || []
-  return [
-    ...new Set([
-      ...english.filter(
-        (w) =>
-          w.length > 1 &&
-          !/^(and|the|with|for|of|in|on|or|an|to|as|is|are|we|you|our|have|experience|skills|years|be|your|at|will|work)$/i.test(
-            w,
-          ),
-      ),
-      ...terms.filter((w) => s.includes(w)),
-    ]),
-  ]
-}
-const fragment = (s: string) =>
-  s
-    .split(/[\n。；，,;]+/)
-    .map((x) => x.trim())
-    .find((x) => x.length >= 4)
-    ?.slice(0, 48)
-export function localPlan(s: Setup, variant = 0): Plan {
-  const { en, jd, cv, round } = s,
-    t = tr(en)
-  const keywords = extract(jd),
-    hit = keywords.filter((w) => cv.toLowerCase().includes(w.toLowerCase()))
-  const missing = keywords.filter((x) => !hit.includes(x))
-  const match = keywords.length && cv.trim() ? Math.round((hit.length / keywords.length) * 100) : null
-  const job = s.role.trim() || t('这个岗位', 'this role'),
-    company = s.company.trim() || t('我们公司', 'our company')
-  const skill = hit[variant % hit.length] || keywords[0] || fragment(jd) || job
-  const task = fragment(jd) || job,
-    project = fragment(cv) || t('最近的项目', 'your last project')
-  const tech = [
-    t(
-      `请用一个真实案例解释你如何运用「${skill}」。最关键的决策是什么？`,
-      `Where have you applied ${skill}, and what decision mattered most?`,
-    ),
-    t(
-      `简历中提到「${project}」。你具体负责哪一部分，怎么衡量结果？`,
-      `Regarding “${project}”, what did you own and how did you measure outcomes?`,
-    ),
-    t(
-      `如果要完成「${task}」，你会如何拆分工作并验证第一版？`,
-      `How would you deliver and validate a first iteration for “${task}”?`,
-    ),
-    t(
-      '请介绍一次最难定位的问题。你排除了哪些可能，依据是什么？',
-      'Describe a difficult problem. What possibilities did you rule out and why?',
-    ),
-    t(
-      `如果团队缺乏${missing[0] || skill}经验，你会怎样降低交付难度？`,
-      `How would you deliver if the team lacked experience with ${missing[0] || skill}?`,
-    ),
-    t(
-      '如果可用时间减半，你会舍弃哪些需求？哪些底线不能让步？',
-      'If time were cut in half, what would you cut or protect?',
-    ),
-    t(
-      '讲一次你和协作方意见相左的经历。如何推动双方达成一致？',
-      'How did you resolve a disagreement with a partner?',
-    ),
-    t(
-      '如果重做刚才的项目，你最希望改变哪项决策？为什么？',
-      'What decision would you change if you repeated this project?',
-    ),
-  ]
-  const hr = [
-    t(
-      `是什么让你想加入${company}？如何判断这个机会适合你？`,
-      `Why ${company}, and how do you assess fit?`,
-    ),
-    t('你为什么考虑新的工作机会？', 'Why are you exploring new opportunities?'),
-    t('哪一次负面反馈真正改变了你的工作习惯？', 'How has critical feedback changed your work habits?'),
-    tech[6],
-    t('团队分工不明确时，你如何主动推进？', 'How do you handle unclear ownership?'),
-    tech[5],
-    t('你最希望从直属主管那里得到什么支持？', 'What support do you need from your manager?'),
-    t('你未来两年的职业规划是什么？', 'What are your career goals for the next two years?'),
-  ]
-  const pool = round === 3 ? hr : tech
-  const start = ([0, 1, 5, 0][round] + variant) % pool.length
-  const questions = [
-    t(
-      `你好，欢迎参加${company}的面试。请做一个简短的自我介绍，重点谈谈你与${job}相关的经历。`,
-      `Welcome to ${company}. Please introduce yourself and highlight your experience relevant to ${job}.`,
-    ),
-    ...pool.slice(start),
-    ...pool.slice(0, start),
-    t(
-      '你对这个岗位和团队有什么想进一步了解的？',
-      'What questions do you have about this role or team?',
-    ),
-  ].slice(0, s.count)
-  if (s.salary)
-    questions[s.count - 1] = t(
-      '你的期望薪资区间是多少？如果预算低于预期，你会如何协商？',
-      'What salary range are you aiming for, and how would you negotiate a lower offer?',
-    )
-  return {
-    questions,
-    match,
-    insights: [
-      match === null
-        ? t(
-            '材料不足以计算关键词匹配度，建议面试时主动说明岗位相关经历。',
-            'Not enough keywords to estimate overlap. Describe relevant experience.',
-          )
-        : t(
-            `按 JD 关键词覆盖计算，共命中 ${hit.length}/${keywords.length} 项。${hit.slice(0, 6).join('、')}`,
-            `JD keyword overlap: ${hit.length}/${keywords.length}. ${hit.slice(0, 6).join(', ')}`,
-          ),
-      t(
-        `准备一个关于「${missing[0] || skill}」的案例，说明个人决策和验证结果。`,
-        `Prepare a case about ${missing[0] || skill} with your decisions and measurable results.`,
-      ),
-      [
-        t('重点复习核心技能的应用场景。', 'Review your core skills.'),
-        t('准备好解释项目中的方案取舍。', 'Explain project trade-offs.'),
-        t('准备跨团队协作和资源分配案例。', 'Prepare a leadership example.'),
-        t('梳理求职动机与职业规划。', 'Clarify your motivation and goals.'),
-      ][round],
-    ],
-  }
-}
 function evidence(a: string) {
   const length = [...a.trim()].length
   const signals = [
@@ -228,27 +104,6 @@ export const dimensions = (en: boolean) =>
   en
     ? ['Context', 'Ownership', 'Reasoning', 'Outcome', 'Metrics']
     : ['背景交代', '个人贡献', '决策依据', '结果说明', '量化证据']
-export function probe(a: string, en: boolean) {
-  const t = tr(en),
-    scores = evidence(a)
-  const idx = [1, 2, 3, 4, 0].find((i) => scores[i] < 65)
-  if (idx === undefined && a.length > 85) return ''
-  const hint = fragment(a) || a.slice(0, 20)
-  return (
-    t(`你提到「${hint}」。`, `You mentioned “${hint}”. `) +
-    [
-      t('能补充一下当时的目标和限制条件吗？', 'What constraints shaped the goal?'),
-      t('其中哪一部分是你独立完成的？', 'Which part did you own?'),
-      t(
-        '你当时还考虑过什么方案，为什么选择这个做法？',
-        'What alternatives did you consider and why this one?',
-      ),
-      t('最后如何验证你的做法有效？', 'How did you validate the outcome?'),
-      t('能用前后对比的数据说明效果吗？', 'Can you quantify the before and after?'),
-      t('如果再做一次，你会优先改进什么？', 'What would you improve next time?'),
-    ][idx ?? 5]
-  )
-}
 export function evaluate(s: Session): Evaluation {
   const en = s.setup.en,
     t = tr(en),

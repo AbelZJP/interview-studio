@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { dimensions, rounds, tr, type Session } from './core'
 import { clock, download, transcript, type Recording } from './services'
+import type { ReviewProgress } from './review'
 type ReportProps = {
   clips: Recording[]
   v: Session
@@ -18,7 +19,7 @@ type ReportProps = {
   reviewer: string
   local: boolean
   canReview: boolean
-  reviewing: number | null
+  reviewing: ReviewProgress | null
   error: string
   cancel: () => void
   analyze: () => void
@@ -41,7 +42,7 @@ export function Report({
     s = v.setup,
     t = tr(s.en),
     labels = dimensions(s.en)
-  const answered = v.turns.filter((x) => x.a).length
+  const answered = v.turns.filter((x) => x.a?.trim()).length
   const total = answered ? Math.round(r.scores.reduce((a, b) => a + b) / 5) : '—'
   const title = [
     v.name,
@@ -53,12 +54,24 @@ export function Report({
   ]
     .filter(Boolean)
     .join(' · ')
-  const count = r.reviews?.filter(Boolean).length || 0
-  const complete = count === answered && !!r.modelName
+  const count = v.turns.filter((turn, i) => turn.a?.trim() && r.reviews?.[i]).length
+  const referenceCount = v.turns.filter((_, i) => r.references?.[i]).length
+  const pendingReferences = v.turns.length - referenceCount
+  const pendingReviews = answered - count
+  const remaining = pendingReferences + pendingReviews + Number(answered > 0 && !r.modelName)
   const source =
     r.modelName ||
     (r.model ? t('模型评价', 'Model feedback') : t('本地规则评价', 'Rule-based feedback'))
   const heading = t('面试报告', 'Interview report')
+  let status = error
+  if (!status) {
+    if (reviewing?.kind === 'overview') status = t('正在汇总本场表现…', 'Preparing overall assessment…')
+    else if (reviewing?.kind === 'reference') status = t(`正在生成第 ${reviewing.index + 1} 题的参考答案…`, `Generating reference answer ${reviewing.index + 1}…`)
+    else if (reviewing?.kind === 'answer') status = t(`正在点评第 ${reviewing.index + 1} 题的回答…`, `Reviewing answer ${reviewing.index + 1}…`)
+    else if (!canReview) status = t('请配置可用的模型后再生成。', 'Configure a model to start.')
+    else if (local) status = t(`使用本机 Ollama · ${reviewer}，预计 ${remaining} 次请求。`, `Local Ollama · ${reviewer} · ${remaining} remaining calls.`)
+    else status = t(`使用 ${reviewer}，预计 ${remaining} 次请求，可能产生费用。`, `Using ${reviewer} for ${remaining} remaining calls. Fees may apply.`)
+  }
   const exportReport = () =>
     download(
       'interview-report.txt',
@@ -72,6 +85,7 @@ export function Report({
         r.improve,
         ...labels.map((x, i) => x + ' ' + (answered ? r.scores[i] : '—')),
         t('逐题分析', 'Answer reviews') + ' ' + count + '/' + answered,
+        t('参考答案', 'Reference answers') + ' ' + referenceCount + '/' + v.turns.length,
         transcript(v),
       ].join('\n\n'),
     )
@@ -99,42 +113,14 @@ export function Report({
           </button>
         </div>
       </div>
-      {answered > 0 && !complete && (
+      {!!v.turns.length && (remaining > 0 || reviewing !== null) && (
         <div className="analysis-bar">
           <div role="status">
             <h3>
               <Sparkles />
-              {t('大模型逐题分析', 'AI answer review')} · {count}/{answered}
+              {t('回答点评', 'Answer reviews')} {count}/{answered} · {t('参考答案', 'Reference answers')} {referenceCount}/{v.turns.length}
             </h3>
-            <small>
-              {error ||
-                (reviewing === -1
-                  ? t('正在汇总本场表现…', 'Preparing overall assessment…')
-                  : reviewing !== null
-                    ? t(
-                        '正在分析第 ' + (reviewing + 1) + ' 条回答，可在下方查看已完成的内容。',
-                        'Reviewing turn ' + (reviewing + 1) + '. Completed reviews appear below.',
-                      )
-                    : !canReview
-                      ? t('请配置可用的模型后再生成。', 'Configure a model to start.')
-                      : local
-                        ? t(
-                            '使用本机 Ollama · ' + reviewer + '，仅分析已作答的问题。',
-                            'Local Ollama · ' + reviewer,
-                          )
-                        : t(
-                            '将向 ' +
-                              reviewer +
-                              ' 发送岗位和问答，预计 ' +
-                              (answered - count + 1) +
-                              ' 次请求，可能产生费用。',
-                            'Send role and answers to ' +
-                              reviewer +
-                              ' for ' +
-                              (answered - count + 1) +
-                              ' calls. Fees may apply.',
-                          ))}
-            </small>
+            <small>{status}</small>
           </div>
           {reviewing !== null ? (
             <button onClick={cancel}>{t('停止分析', 'Stop')}</button>
@@ -143,9 +129,11 @@ export function Report({
               <button onClick={config}>{t('配置模型', 'Settings')}</button>
               {canReview && (
                 <button className="primary" onClick={analyze}>
-                  {count || error
-                    ? t('继续分析', 'Resume review')
-                    : t('生成逐题分析', 'Review answers')}
+                  {pendingReferences > 0 && !pendingReviews && (!answered || r.modelName)
+                    ? t('生成参考答案', 'Generate reference answers')
+                    : count || referenceCount || error
+                      ? t('继续复盘', 'Resume review')
+                      : t('生成逐题复盘', 'Review interview')}
                 </button>
               )}
             </div>
@@ -241,16 +229,17 @@ export function Report({
           {t('逐题复盘', 'Answer reviews')}
         </h2>
         {!v.turns.length && <p>{t('本场没有记录到回答。', 'No answers recorded.')}</p>}
-        {count > 0 && (
+        {referenceCount > 0 && (
           <small>
             {t(
-              '参考回答供口述练习。请核对事实、数据，并用真实经历补全括号内的内容。',
-              'Check all facts and figures before practicing the suggested answers.',
+              '参考答案根据题目独立生成。涉及个人经历时，请用自己的真实经历补全。',
+              'Reference answers are generated from the question. Use your own experience to complete personal examples.',
             )}
           </small>
         )}
         {v.turns.map((turn, i) => {
           const review = r.reviews?.[i]
+          const reference = r.references?.[i]
           return (
             <article key={i}>
               <h3>
@@ -267,7 +256,7 @@ export function Report({
                 </small>
               )}
               {!turn.a?.trim() ? (
-                <p>{t('本题已跳过，不参与分析。', 'Skipped. No assessment.')}</p>
+                <p>{t('本题已跳过。', 'Skipped.')}</p>
               ) : (
                 <>
                   <div className="original">
@@ -300,22 +289,25 @@ export function Report({
                           <p>{review.improvements}</p>
                         </div>
                       </div>
-                      <div className="reference">
-                        <h4>
-                          <Quote />
-                          {t('参考回答', 'Suggested answer')}
-                        </h4>
-                        <p>{review.reference}</p>
-                      </div>
                     </div>
                   ) : (
                     <div className="tip">
-                      {reviewing === i
+                      {reviewing?.kind === 'answer' && reviewing.index === i
                         ? t('大模型正在分析这条回答…', 'Analyzing this answer…')
                         : source + ' · ' + r.notes[i]}
                     </div>
                   )}
                 </>
+              )}
+              {reference && (
+                <div className="reference">
+                  <h4>
+                    <Quote />
+                    {t('参考答案', 'Reference answer')}
+                    <small>{reference.model}</small>
+                  </h4>
+                  <p>{reference.text}</p>
+                </div>
               )}
             </article>
           )

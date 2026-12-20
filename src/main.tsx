@@ -21,8 +21,7 @@ import {
   tr,
   initial,
   rounds,
-  localPlan,
-  probe,
+  randomQuestionCount,
   advance,
   evaluate,
 } from './core'
@@ -33,11 +32,13 @@ import {
   requestReview,
   isLoopback,
   localReviewer,
+  canUseTextModel,
   createPlan,
   followup,
   clock,
 } from './services'
-import { reviewSession } from './review'
+import { InterviewPlanError } from './interview-plan'
+import { reviewSession, type ReviewProgress } from './review'
 import { EnginePanel, Preparation } from './Setup'
 import { Room } from './Room'
 import { Report } from './Report'
@@ -86,10 +87,9 @@ function App() {
     [busy, wait] = useState(''),
     [toast, notify] = useState('')
   const [autoReview, enableReview] = useState(() => load('autoReview', true))
-  const [reviewing, setReviewing] = useState<number | null>(null)
+  const [reviewing, setReviewing] = useState<ReviewProgress | null>(null)
   const [reviewError, setReviewError] = useState('')
   const running = useRef<AbortController | null>(null)
-  const [variant, vary] = useState(0)
   const engine = interviewOverride ?? homeEngine
   const homeAliyunBase = homeEngine.provider === 'Qwen' && homeEngine.key
     ? resolveAliyunVoiceOrigin(homeEngine.url.replace(/\/chat\/completions\/?$/, ''))
@@ -136,41 +136,54 @@ function App() {
   async function generate() {
     if (busy) return
     notify('')
-    if (![s.company, s.role, s.jd, s.cv].some((x) => x.trim())) {
+    if (!s.jd.trim() || !s.cv.trim()) {
       notify(
         t(
-          '请先填写目标岗位或添加材料，也可以填入示例。',
-          'Enter a role or materials, or try the example.',
+          '请先添加岗位描述 JD 和个人简历。',
+          'Add both the job description and your resume first.',
         ),
       )
       return
     }
-    if (!local && engine.provider !== 'Custom' && !engine.key) {
+    if (!canUseTextModel(homeEngine)) {
+      setEngineTab('text')
       show('engine')
       return
     }
     wait(t('正在分析材料并生成面试题…', 'Preparing questions…'))
     try {
-      const plan = local ? localPlan(s, variant) : await createPlan(engine, s)
-      vary(variant + 1)
+      const setup = { ...s, count: randomQuestionCount() }
+      const previous = list.find(({ mode, setup: old }) =>
+        mode !== 'Local' && old.jd === setup.jd && old.cv === setup.cv && old.role === setup.role &&
+        old.company === setup.company && old.round === setup.round && old.en === setup.en,
+      )
+      const plan = await createPlan(homeEngine, setup, previous?.plan.questions)
+      setup.count = plan.questions.length
+      setInterviewOverride(null)
+      set(setup)
       save({
         id: crypto.randomUUID(),
         at: Date.now(),
         seconds: 0,
-        setup: s,
+        setup,
         name: session?.name || '',
-        mode: engine.provider,
+        mode: homeEngine.provider,
         plan,
         turns: plan.questions.map((q) => ({ q })),
         index: 0,
       })
       page(1)
-    } catch {
+    } catch (error) {
       notify(
-        t(
-          '模型出题失败，请检查密钥、地址、跨域设置或切换本地模拟。',
-          'Generation failed. Check API settings or switch to local practice.',
-        ),
+        error instanceof InterviewPlanError
+          ? {
+              format: t('模型重试后仍未返回完整题目，请重试或更换文字模型。', 'The model still returned an incomplete response. Retry or choose another text model.'),
+              truncated: t('模型两次达到生成 token 上限，题目正文被截断。请换用支持更长输出的文字模型。', 'The model hit its output token limit twice and cut off the questions. Choose a text model with a longer output limit.'),
+              count: t('模型重试后返回的题数仍不在 6–10 道之间，请重试。', 'The model still returned fewer than 6 or more than 10 questions. Please retry.'),
+              duplicate: t('模型重试后仍返回了重复题目，请重试。', 'The model still returned duplicate questions. Please retry.'),
+              evidence: t('模型重试后仍缺少有效的 JD 或简历出题依据，请重试或更换文字模型。', 'The model still did not ground the questions in the job description or resume. Retry or choose another text model.'),
+            }[error.reason]
+          : t('模型出题失败，请检查模型名称、密钥、接口地址和跨域设置。', 'Generation failed. Check the model name, key, endpoint and CORS settings.'),
       )
     } finally {
       wait('')
@@ -178,7 +191,7 @@ function App() {
   }
   const reviewEngine = reviewOverride ?? engine
   const reviewLocal = reviewEngine.provider === 'Local'
-  const canReview = reviewLocal ? isLoopback : !!reviewEngine.key || reviewEngine.provider === 'Custom'
+  const canReview = reviewLocal ? isLoopback : canUseTextModel(reviewEngine)
   const reviewer = reviewLocal ? localReviewer : reviewEngine.model
   function cancelReview() {
     running.current?.abort()
@@ -197,8 +210,8 @@ function App() {
         reviewer,
         (req) => requestReview(reviewEngine, v.setup, req, controller.signal),
         controller.signal,
-        (report, index) => {
-          setReviewing(index)
+        (report, progress) => {
+          setReviewing(progress)
           if (report !== v.report) save({ ...v, report })
         },
       )
@@ -233,7 +246,7 @@ function App() {
     const completed = { ...v, pending: false, report: evaluate(v) }
     save(completed)
     page(3)
-    if (canReview && (!local || autoReview) && v.turns.some((x) => x.a?.trim())) void analyze(completed)
+    if (canReview && (!local || autoReview) && v.turns.length) void analyze(completed)
   }
   async function submit(v: Session, a: string, end = false) {
     if (busy) return
@@ -243,20 +256,13 @@ function App() {
       return finish({ ...next, turns: next.turns.slice(0, next.index) })
     }
     let follow = ''
-    if (a && current.parent == null && v.setup.follow !== 'off') {
-      follow = probe(a, s.en)
-      if (v.setup.salary && current.q === v.plan.questions.at(-1))
-        follow = t(
-          '如果基本工资无法调整，你还希望协商哪些条件？你会怎样表达？',
-          'If the base salary is fixed, which other terms would you negotiate and how?',
-        )
-      if (!local) {
-        wait(t('正在分析回答…', 'Reviewing answer…'))
-        try {
-          follow = await followup(engine, v, a)
-        } catch {
-          notify(t('模型不可用，本题采用本地追问。', 'Using local follow-up.'))
-        }
+    if (a && current.parent == null && v.setup.follow !== 'off' && canUseTextModel(engine)) {
+      wait(t('正在分析回答…', 'Reviewing answer…'))
+      try {
+        follow = await followup(engine, v, a)
+      } catch {
+        notify(t('模型暂时不可用，已保存回答并跳过本题追问。', 'The model is unavailable. Your answer was saved without a follow-up.'))
+      } finally {
         wait('')
       }
     }
@@ -275,8 +281,8 @@ function App() {
       if (v.mode !== 'Local')
         notify(
           tr(v.setup.en)(
-            '已切回本地模式，可重新配置模型。',
-            'Local mode restored. Reconnect your provider if needed.',
+            '已恢复原题。继续使用模型追问前，请确认文字模型配置。',
+            'Saved questions restored. Confirm your text model settings to enable follow-ups.',
           ),
         )
     }
@@ -379,7 +385,7 @@ function App() {
               </div>
               <h1>{title(v)}</h1>
               <div className="metrics">
-                {[v.plan.match === null ? '—' : v.plan.match + '%', s.count, s.count * 3 + ' min'].map(
+                {[v.plan.match === null ? '—' : v.plan.match + '%', v.plan.questions.length, v.plan.questions.length * 3 + ' min'].map(
                   (x, i) => (
                     <div key={i}>
                       <strong>{x}</strong>
@@ -396,7 +402,7 @@ function App() {
                   ),
                 )}
               </div>
-              <h3>{t('匹配与备战建议', 'Preparation tips')}</h3>
+              {v.plan.insights.length > 0 && <h3>{t('匹配与备战建议', 'Preparation tips')}</h3>}
               {v.plan.insights.map((x, i) => (
                 <div className="insight" key={i}>
                   <Check />
@@ -448,7 +454,7 @@ function App() {
                 <select
                   value={s.follow}
                   onChange={(e) => {
-                    const setup = { ...s, follow: e.target.value as Setup['follow'] }
+                    const setup = { ...v.setup, follow: e.target.value as Setup['follow'] }
                     set(setup)
                     save({ ...v, setup })
                   }}
@@ -459,7 +465,7 @@ function App() {
                 </select>
               </label>
               <button className="engine-button" onClick={() => show('engine')}>
-                {local ? t('本地模拟', 'Local practice') : engine.provider}
+                {local ? t('配置文字模型', 'Configure text model') : engine.provider}
                 <ChevronRight />
               </button>
               {local && isLoopback && (
@@ -479,8 +485,8 @@ function App() {
               {!local && (
                 <small>
                   {t(
-                    '结束后每条回答单独分析，另生成一次综合评价，按模型服务计费。',
-                    'One review per answer and one overall assessment. Provider charges may apply.',
+                    '结束后每题独立生成参考答案，已作答的题另生成点评，并汇总本场表现。按模型服务计费。',
+                    'After the interview, the model generates a reference answer for each question and separately reviews submitted answers. Provider charges may apply.',
                   )}
                 </small>
               )}
@@ -541,7 +547,7 @@ function App() {
           </div>
           <div hidden={engineTab !== 'text'}>
             <EnginePanel
-              engine={engine}
+              engine={homeEngine}
               en={s.en}
               save={(e) => {
                 setInterviewOverride(null)

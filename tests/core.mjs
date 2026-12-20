@@ -1,22 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { localPlan, sample, initial, probe, advance, evaluate } from '../src/core.ts'
-
-test('材料不足时不生成虚构匹配度', () => {
-  assert.equal(localPlan(initial).match, null)
-  assert.equal(localPlan({ ...initial, jd: 'Python' }).match, null)
-  assert.equal(localPlan({ ...initial, jd: 'Redis Python', cv: 'Redis' }).match, 50)
-})
-test('题量、面试轮次与谈薪选项生效', () => {
-  for (const en of [false, true])
-    for (const count of [5, 10]) {
-      const s = { ...sample(en), count }
-      const p = localPlan(s)
-      assert.equal(p.questions.length, count)
-      assert.equal(new Set(p.questions).size, count)
-      assert.notDeepEqual(localPlan({ ...s, round: 3 }).questions, p.questions)
-      assert.match(localPlan({ ...s, salary: true }).questions.at(-1), /薪资|salary/)
-    }
+import { sample, advance, evaluate, randomQuestionCount } from '../src/core.ts'
+test('每次生成的题量覆盖 6 到 10 的整数', () => {
+  assert.deepEqual([0, 0.2, 0.4, 0.6, 0.8, 0.999].map((value) => randomQuestionCount(() => value)), [6, 7, 8, 9, 10, 10])
 })
 const base = { setup: sample(false), index: 0, turns: [{ q: '第1题' }, { q: '第2题' }] }
 test('立即追问插入当前题之后，追问不会再递归追问', () => {
@@ -44,7 +30,6 @@ test('空白回答无分数，实际回答产生逐条反馈', () => {
   const r = evaluate(base)
   assert.ok(r.scores.every((x) => x === 0))
   const answer = '我通过分析订单慢查询，最终降低了 40% 的延迟'
-  assert.match(probe(answer, false), /订单/)
   const assessed = evaluate(advance(base, answer, ''))
   assert.ok(assessed.scores.every((x) => x > 0 && x <= 100))
   assert.equal(assessed.notes.length, 2)

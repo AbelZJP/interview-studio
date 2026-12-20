@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   BriefcaseBusiness,
   Building2,
@@ -22,7 +22,7 @@ import {
   Lightbulb,
 } from 'lucide-react'
 import { rounds, tr, sample, initial, type Setup } from './core'
-import { type Engine, jdLink, offline, providers, readFile, readLink, safeUrl } from './services'
+import { type Engine, canUseTextModel, jdLink, offline, providers, readFile, readLink, testTextModel } from './services'
 
 type FormProps = { s: Setup; set: (x: Setup) => void; notify: (v: string) => void }
 function Material({
@@ -259,15 +259,41 @@ export function EnginePanel({
   save: (e: Engine) => void
   en: boolean
 }) {
-  const [e, patch] = useState(engine),
+  const [e, setEngine] = useState(engine),
     t = tr(en),
-    local = e.provider === 'Local'
+    local = e.provider === 'Local',
+    ready = canUseTextModel(e)
+  const [testing, setTesting] = useState(false)
+  const [testMessage, setTestMessage] = useState('')
+  const connection = useRef<AbortController | null>(null)
+  useEffect(() => () => connection.current?.abort(), [])
+
+  function patch(next: Engine) {
+    connection.current?.abort()
+    connection.current = null
+    setTesting(false)
+    setTestMessage('')
+    setEngine(next)
+  }
+
+  async function testConnection() {
+    if (!ready || connection.current) return
+    const controller = new AbortController()
+    connection.current = controller
+    setTesting(true)
+    setTestMessage(t('正在测试模型连通性…', 'Testing model connectivity…'))
+    const message = await testTextModel(e, en, controller.signal)
+    if (controller.signal.aborted) return
+    connection.current = null
+    setTesting(false)
+    setTestMessage(message)
+  }
+
   return (
     <div className="stack">
-      {reuse && (
+      {reuse && reuse.provider !== 'Local' && (
         <button type="button" className="secondary" onClick={() => patch(reuse)}>
-          {t('复用首页模型', 'Use home model')} ·{' '}
-          {reuse.provider === 'Local' ? t('本地模拟', 'Local practice') : reuse.model}
+          {t('复用首页模型', 'Use home model')} · {reuse.model}
         </button>
       )}
       <label>
@@ -283,7 +309,11 @@ export function EnginePanel({
             )
           }}
         >
-          <option value="Local">{t('本地模拟', 'Local practice')}</option>
+          {(local || reuse) && (
+            <option value="Local" disabled={!reuse}>
+              {reuse ? t('本机 Ollama', 'Local Ollama') : t('请选择文字模型', 'Select a text model')}
+            </option>
+          )}
           {Object.keys(providers).map((p) => (
             <option key={p}>{p}</option>
           ))}
@@ -294,10 +324,10 @@ export function EnginePanel({
           {t(
             reuse
               ? '使用本机 Ollama 逐题分析，无需 API Key。'
-              : '无需 API Key。使用本地题库、关键词匹配和表达结构分析。',
+              : '选择文字模型后，才能根据岗位 JD 和简历生成面试题。',
             reuse
               ? 'Answer review uses local Ollama. No API key required.'
-              : 'Local question bank and rule-based feedback. No key required.',
+              : 'Select a text model to generate questions from the job description and resume.',
           )}
         </p>
       ) : (
@@ -331,22 +361,25 @@ export function EnginePanel({
           </p>
         </>
       )}
-      <button
-        className="primary"
-        disabled={
-          !local && (!safeUrl(e.url) || !e.model.trim() || (!e.key.trim() && e.provider !== 'Custom'))
-        }
-        onClick={() => save(e)}
-      >
-        {t('保存设置', 'Save settings')}
-      </button>
+      <div className="row">
+        {(!local || !reuse) && (
+          <button type="button" className="secondary" disabled={!ready || testing} onClick={testConnection}>
+            {testing ? <LoaderCircle aria-hidden="true" /> : null}
+            {t('测试连通性', 'Test connection')}
+          </button>
+        )}
+        <button type="button" className="primary" disabled={local ? !reuse : !ready} onClick={() => save(e)}>
+          {t('保存设置', 'Save settings')}
+        </button>
+      </div>
+      <small role="status">{testMessage}</small>
     </div>
   )
 }
 type Props = FormProps & { engine: Engine; config: () => void; start: () => void }
 export function Preparation({ s, set, notify, engine, config, start }: Props) {
   const t = tr(s.en),
-    local = engine.provider === 'Local'
+    modelReady = canUseTextModel(engine)
   const replace = (data: Setup) => {
     if (
       (s.company || s.role || s.jd || s.cv) &&
@@ -366,6 +399,7 @@ export function Preparation({ s, set, notify, engine, config, start }: Props) {
     if (replace(data)) reload(rev + 1)
   }
   const done = [s.jd, s.cv].filter((v) => v.trim()).length
+  const ready = done === 2 && modelReady
   return (
     <main className="grid">
       <section className="card setup">
@@ -418,34 +452,20 @@ export function Preparation({ s, set, notify, engine, config, start }: Props) {
         </div>
         <div className="modes">
           <h4>{t('训练模式', 'Practice options')}</h4>
-          {[
-            t('生成 10 问', '10 questions'),
-            t('自动追问', 'Follow-up questions'),
-            t('谈薪话术', 'Salary negotiation'),
-          ].map((text, i) => {
-            const active = [s.count === 10, s.follow !== 'off', s.salary][i]
-            return (
-              <button
-                className="toggle"
-                role="switch"
-                aria-checked={active}
-                key={i}
-                onClick={() =>
-                  set({
-                    ...s,
-                    ...(i === 0
-                      ? { count: active ? 5 : 10 }
-                      : i === 1
-                        ? { follow: active ? 'off' : 'each' }
-                        : { salary: !active }),
-                  })
-                }
-              >
-                {text}
-                <i />
-              </button>
-            )
-          })}
+          <button
+            className="toggle" role="switch" aria-checked={s.follow !== 'off'}
+            onClick={() => set({ ...s, follow: s.follow === 'off' ? 'each' : 'off' })}
+          >
+            {t('自动追问', 'Follow-up questions')}
+            <i />
+          </button>
+          <button
+            className="toggle" role="switch" aria-checked={s.salary}
+            onClick={() => set({ ...s, salary: !s.salary })}
+          >
+            {t('谈薪话术', 'Salary negotiation')}
+            <i />
+          </button>
         </div>
         <div className="engine">
           <div className="row">
@@ -459,7 +479,7 @@ export function Preparation({ s, set, notify, engine, config, start }: Props) {
           </div>
           <button onClick={config} className="engine-button">
             <span className="dot" />
-            {local ? t('本地模拟', 'Local practice') : engine.provider}
+            {modelReady ? engine.provider + ' · ' + engine.model : t('配置文字模型', 'Configure text model')}
             <ChevronRight />
           </button>
         </div>
@@ -474,8 +494,8 @@ export function Preparation({ s, set, notify, engine, config, start }: Props) {
             <ClipboardCheck />
             {t('准备概览', 'Overview')}
           </h2>
-          <span className={'badge ' + (done ? 'ready' : '')}>
-            {[t('等待输入', 'Waiting'), t('准备中', 'In progress'), t('已就绪', 'Ready')][done]}
+          <span className={'badge ' + (ready ? 'ready' : '')}>
+            {ready ? t('已就绪', 'Ready') : done === 2 ? t('待配置模型', 'Model needed') : t('待添加材料', 'Materials needed')}
           </span>
         </div>
         <div className="hero">
@@ -493,20 +513,17 @@ export function Preparation({ s, set, notify, engine, config, start }: Props) {
         <div className="tip">
           <Lightbulb />
           <p>
-            {t(
-              '添加岗位描述与简历后，可获得匹配度分析和个性化面试题。',
-              'Add a job description and resume for a match analysis and tailored questions.',
-            )}
+            {t('补齐岗位 JD 和简历后，文字模型会围绕具体岗位要求和简历经历生成 6–10 道主问题。', 'Add the job description and resume to generate 6–10 questions about specific requirements and experience.')}
           </p>
         </div>
         <button className="primary start" onClick={start}>
           <Sparkles />
-          {t('开始模拟面试', 'Start mock interview')}
+          {t('生成面试题', 'Generate questions')}
           <ArrowRight />
         </button>
         <small className="privacy">
           <LockKeyhole />
-          {local
+          {!modelReady
             ? t('面试资料仅保存在本机', 'Materials stored on this device')
             : t('材料将发送至所选模型', 'Materials sent to provider')}
         </small>
