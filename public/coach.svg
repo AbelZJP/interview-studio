@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 222" fill="none">
+<defs>
+ <radialGradient id="shell" cx=".36" cy=".24" r=".78">
+  <stop stop-color="white"/><stop offset=".48" stop-color="#fbfdff"/><stop offset=".69" stop-color="#edf5ff"/><stop offset=".89" stop-color="#bed4ff"/><stop offset="1" stop-color="#96b3f5"/>
+ </radialGradient>
+ <linearGradient id="blue" x1=".2" x2=".65" y2="1">
+ <stop stop-color="#a3d9ff"/><stop offset=".18" stop-color="#71a5ff"/><stop offset=".56" stop-color="#497bff"/><stop offset=".9" stop-color="#2149e2"/><stop offset="1" stop-color="#749dff"/>
+ </linearGradient>
+ <linearGradient id="glass" x1=".3" x2=".7" y2="1">
+ <stop stop-color="#384d92"/><stop offset=".3" stop-color="#15265e"/><stop offset=".74" stop-color="#0d1945"/><stop offset="1" stop-color="#2e498f"/>
+ </linearGradient>
+ <linearGradient id="rim" x2="0" y2="1"><stop stop-color="#bbd3ff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+ <radialGradient id="floor"><stop stop-color="#729dfb" stop-opacity=".5"/><stop offset="1" stop-color="#a2bfff" stop-opacity="0"/></radialGradient>
+ <filter id="blur"><feGaussianBlur stdDeviation="3"/></filter>
+ <path id="star" d="M0-11Q1-1 10 0Q1 1 0 11Q-1 1-10 0Q-1-1 0-11"/>
+ <g id="ear">
+ <rect x="-13" y="-23" width="27" height="48" rx="13" fill="#213c9e"/>
+ <rect x="-9" y="-23" width="24" height="47" rx="12" fill="url(#blue)"/>
+ <ellipse cx="8" rx="8.7" ry="18" fill="url(#rim)"/>
+ <ellipse cx="9" rx="7" ry="15" fill="url(#blue)"/>
+ </g>
+</defs>
+<ellipse cx="171" cy="205" rx="86" ry="11" fill="url(#floor)"/>
+<g stroke="#b5ceff" stroke-width="3.5" stroke-linecap="round" opacity=".75">
+<path d="M8 118v5m8-11v16m8-23v30m8-39v49m8-38v27m8-21v15m8-25v35m8-28v21m8-14v7m8-15v24M269 114v13m8-20v26m8-35v45m8-35v24m8-19v14m8-23v33m8-29v22m8-14v9m8-7v4"/>
+</g>
+<use href="#star" x="74" y="72" fill="#578aff"/><use href="#star" x="58" y="58" fill="#9abaff" transform="translate(29 29) scale(.5)"/>
+<use href="#star" x="268" y="161" fill="#759dff"/>
+<circle cx="47" cy="162" r="3.6" fill="#98b7fe"/><circle cx="212" cy="19" r="3" fill="#adc6ff"/>
+<g transform="translate(248 24) rotate(10)">
+<path d="M0 16Q0 0 16 0H40Q56 0 56 16V22Q56 38 40 38H21L9 46Q6 48 7 44L8 36Q0 33 0 22Z" fill="url(#blue)"/>
+<path d="M3 15Q3 3 17 3H38" stroke="white" stroke-width="1.5" opacity=".48"/>
+<path d="M16 19h.2m11 0h.2m11 0h.2" stroke="white" stroke-width="6" stroke-linecap="round"/>
+</g>
+<g transform="rotate(-6 168 116)">
+<ellipse cx="116" cy="160" rx="14" ry="26" transform="rotate(29 116 160)" fill="url(#shell)"/>
+<path d="M128 148C135 120 203 116 210 146C213 164 199 194 173 194C147 194 126 168 128 148" fill="url(#shell)" stroke="#c0d4fd"/>
+<path d="M132 148Q171 177 206 147" stroke="#b9cefb" opacity=".45"/>
+<path d="M134 139Q170 165 203 138L198 128H139" fill="url(#blue)"/>
+<rect x="155" y="154" width="29" height="18" rx="9" fill="url(#blue)"/>
+<path d="M163 162v2m4-4v6m4-8v10m4-7v4" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+<g transform="rotate(30 225 148)">
+<rect x="213" y="117" width="27" height="51" rx="14" fill="url(#shell)"/>
+<path d="M215 149Q226 156 239 149L239 155Q227 162 215 155Z" fill="url(#blue)"/>
+</g>
+<path d="M96 89C91 3 232 0 238 84" stroke="url(#blue)" stroke-width="10"/>
+<use href="#ear" transform="translate(96 90) scale(-1 1)"/>
+<rect x="99" y="30" width="137" height="112" rx="53" fill="url(#shell)" stroke="#b7cff8"/>
+<path d="M110 61Q124 34 157 34H180" stroke="white" stroke-width="3" stroke-linecap="round"/>
+<rect x="106" y="58" width="114" height="71" rx="34" fill="url(#glass)" stroke="url(#rim)" stroke-width="4"/>
+<path d="M114 91Q117 63 144 64H185Q201 65 207 76Q182 68 151 83Q126 95 114 91" fill="white" opacity=".09"/>
+<g stroke="#35cbff" stroke-width="12" stroke-linecap="round" filter="url(#blur)"><path d="M137 84v12m49-12v12"/></g>
+<path d="M137 83v12m49-12v12" stroke="#74f8ff" stroke-width="10" stroke-linecap="round"/>
+<path d="M155 102Q161 110 168 102" stroke="#83faff" stroke-width="3.5" stroke-linecap="round"/>
+<use href="#ear" transform="translate(235 89)"/>
+<path d="M240 102Q238 124 202 123" stroke="#354c94" stroke-width="4" stroke-linecap="round"/>
+<rect x="185" y="116" width="23" height="13" rx="6.5" fill="url(#blue)"/>
+</g></svg>
