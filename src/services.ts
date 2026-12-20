@@ -2,12 +2,14 @@ import { tr, type Session, type Setup, type Plan, rounds } from './core'
 import { reviewText, type ReviewRequest } from './review'
 import workerPath from 'tesseract.js/dist/worker.min.js?url'
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url'
+import { pdfPageText } from './pdf-layout'
 import { InterviewPlanError, validateInterviewPlan } from './interview-plan'
 
+export class FileImportError extends Error { }
 export async function readFile(file: File, en: boolean) {
   const t = tr(en)
   if (file.size > 10 * 1024 * 1024)
-    throw Error(t('请上传小于 10 MB 的文件', 'Select a file under 10 MB'))
+    throw new FileImportError(t('请上传小于 10 MB 的文件', 'Select a file under 10 MB'))
   if (/\.(txt|md)$/i.test(file.name)) return file.text()
   if (/\.docx$/i.test(file.name)) {
     const mammoth = await import('mammoth')
@@ -27,10 +29,24 @@ export async function readFile(file: File, en: boolean) {
     try {
       const pages = []
       for (let n = 1; n <= Math.min(doc.numPages, 30); n++) {
-        const content = await (await doc.getPage(n)).getTextContent()
-        pages.push(content.items.map((x) => ('str' in x ? x.str : '')).join(' '))
+        const page = await doc.getPage(n)
+        const viewport = page.getViewport({ scale: 1 })
+        const content = await page.getTextContent()
+        pages.push(pdfPageText(content.items.flatMap((item) => {
+          if (!('str' in item)) return []
+          const matrix = pdf.Util.transform(viewport.transform, item.transform)
+          return [{
+            text: item.str, x: matrix[4], y: matrix[5], width: item.width,
+            size: item.height || Math.hypot(matrix[2], matrix[3]) || 10,
+          }]
+        })))
       }
-      return pages.join('\n')
+      const text = pages.filter(Boolean).join('\n\n')
+      if (!text) throw new FileImportError(t(
+        'PDF 没有可提取的文字。扫描版可截图上传识别，也可以粘贴正文。',
+        'This PDF has no extractable text. Upload scanned pages as images or paste the text.',
+      ))
+      return text
     } finally {
       await doc.destroy()
     }
@@ -42,7 +58,7 @@ export async function readFile(file: File, en: boolean) {
       corePath,
       workerBlobURL: false,
       langPath: location.origin + '/ocr',
-      errorHandler: () => {},
+      errorHandler: () => { },
     })
     try {
       return (await worker.recognize(file)).data.text
@@ -50,7 +66,7 @@ export async function readFile(file: File, en: boolean) {
       await worker.terminate()
     }
   }
-  throw Error(t('暂不支持该类型，请转成 PDF 或 DOCX。', 'Convert your file to PDF or DOCX.'))
+  throw new FileImportError(t('暂不支持该类型，请转成 PDF 或 DOCX。', 'Convert your file to PDF or DOCX.'))
 }
 export function jdLink(address: string) {
   try {

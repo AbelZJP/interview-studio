@@ -22,7 +22,7 @@ import {
   Lightbulb,
 } from 'lucide-react'
 import { rounds, tr, sample, initial, type Setup } from './core'
-import { type Engine, canUseTextModel, jdLink, offline, providers, readFile, readLink, testTextModel } from './services'
+import { type Engine, FileImportError, canUseTextModel, jdLink, offline, providers, readFile, readLink, testTextModel } from './services'
 
 type FormProps = { s: Setup; set: (x: Setup) => void; notify: (v: string) => void }
 function Material({
@@ -66,7 +66,7 @@ function Material({
         return
       }
       notify(
-        e instanceof Error && /^(请上传|Select a file|暂不支持|Convert)/.test(e.message)
+        e instanceof FileImportError
           ? e.message
           : t(
               '未提取到文字，请检查文件或粘贴文本。',
